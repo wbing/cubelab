@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>魔方公式学习 · Cube Lab</title>
+  <title>Cube Lab · 魔方公式练习</title>
   <style>
     :root {
       --bg: #0b1019;
@@ -14,24 +14,99 @@
       --muted: #93a6c0;
       --accent: #ffb547;
       --accent-2: #4ea8ff;
+      --wx: #07c160;
     }
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0; background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
       font-size: 14px; line-height: 1.6;
     }
-    .app { display: grid; grid-template-columns: minmax(0, 1fr) 420px; height: 100vh; }
+    button { font-family: inherit; cursor: pointer; }
+    .view { display: none; height: 100vh; overflow-y: auto; }
+    .view.active { display: flex; flex-direction: column; }
+    #viewLogin.active { align-items: center; justify-content: center; }
+
+    /* ---------- 通用 ---------- */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 14px 22px; border-bottom: 1px solid var(--line); background: var(--panel);
+      flex: none;
+    }
+    .brand { display: flex; align-items: baseline; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 19px; letter-spacing: 1px; }
+    .brand span { font-size: 12px; color: var(--muted); }
+    .user { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center;
+      justify-content: center; background: var(--wx); color: #fff; font-size: 15px; font-weight: 600;
+      background-size: cover; background-position: center; flex: none;
+    }
+    .avatar.sm { width: 28px; height: 28px; font-size: 12px; }
+    .btn {
+      border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+      padding: 8px 14px; border-radius: 9px; font-size: 13px; transition: 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent-2); background: #22334a; }
+    .btn.tiny { padding: 5px 10px; font-size: 11px; }
+    .btn.primary { background: var(--accent); color: #20160a; border-color: var(--accent); font-weight: 600; }
+    .section-label { font-size: 11px; letter-spacing: 2px; color: var(--muted); margin: 4px 0 10px; }
+
+    /* ---------- 登录 ---------- */
+    .login-card {
+      width: 360px; max-width: calc(100vw - 40px); text-align: center;
+      border: 1px solid var(--line); border-radius: 18px; background: var(--panel);
+      padding: 38px 30px 30px; box-shadow: 0 24px 70px rgba(0,0,0,0.45);
+    }
+    .wx-icon {
+      width: 66px; height: 66px; margin: 0 auto 18px; border-radius: 18px;
+      background: var(--wx); display: flex; align-items: center; justify-content: center;
+    }
+    .wx-icon svg { width: 40px; height: 40px; fill: #fff; }
+    .login-card h1 { margin: 0; font-size: 24px; letter-spacing: 2px; }
+    .login-sub { margin: 6px 0 28px; font-size: 12px; color: var(--muted); }
+    .wx-btn {
+      width: 100%; border: none; border-radius: 10px; padding: 12px 16px;
+      background: var(--wx); color: #fff; font-size: 15px; font-weight: 600;
+    }
+    .wx-btn:hover { background: #06ad57; }
+    .wx-btn.small { width: auto; padding: 9px 26px; font-size: 13px; }
+    .login-note { margin: 18px 0 0; font-size: 11px; color: var(--muted); line-height: 1.7; }
+    .modal { position: fixed; inset: 0; background: rgba(4,8,14,0.7); display: none; align-items: center; justify-content: center; z-index: 20; }
+    .modal.show { display: flex; }
+    .modal-card { width: 320px; max-width: calc(100vw - 40px); background: #fff; color: #1a1a1a; border-radius: 14px; padding: 22px; }
+    .modal-title { font-size: 16px; font-weight: 600; }
+    .modal-desc { font-size: 12px; color: #777; margin-top: 4px; }
+    .modal-user { display: flex; align-items: center; gap: 12px; margin: 20px 0; padding: 14px 0; border-top: 1px solid #eee; border-bottom: 1px solid #eee; }
+    .modal-user .avatar { background: #d9e8ff; color: #3b6cc4; }
+    .modal-user span { font-size: 14px; }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .modal-actions .btn { background: #f2f3f5; border-color: #e5e5e5; color: #333; }
+
+    /* ---------- 首页 ---------- */
+    .home-body { flex: 1; padding: 38px 44px 48px; max-width: 1100px; width: 100%; margin: 0 auto; }
+    .home-intro h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: 1px; }
+    .home-intro p { margin: 0; color: var(--muted); font-size: 13px; max-width: 640px; line-height: 1.9; }
+    .option-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 32px; }
+    .option-card {
+      text-align: left; border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px;
+      background: var(--panel); color: var(--text); transition: 0.16s ease; min-height: 132px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .option-card:hover { border-color: var(--accent); background: var(--panel-2); transform: translateY(-2px); }
+    .option-card .tag { font-size: 11px; letter-spacing: 2px; color: var(--accent-2); }
+    .option-card b { font-size: 18px; font-weight: 600; }
+    .option-card span { font-size: 12px; color: var(--muted); line-height: 1.7; }
+    .option-card .meta { font-size: 11px; color: var(--accent); margin-top: auto; }
+
+    /* ---------- 玩法介绍（原页面） ---------- */
+    .app { display: grid; grid-template-columns: minmax(0, 1fr) 420px; flex: 1; min-height: 0; }
     .stage { display: flex; flex-direction: column; min-width: 0; padding: 18px; gap: 12px; }
     .side { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 18px; }
-
-    .brand { display: flex; align-items: baseline; gap: 12px; }
-    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 1px; }
-    .brand span { font-size: 12px; color: var(--muted); }
-    .stage-box {
-      position: relative; flex: 1; min-height: 320px; border: 1px solid var(--line);
-      border-radius: 14px; overflow: hidden; background: #0d1420;
-    }
+    .stage-slot { position: relative; flex: 1; min-height: 320px; }
+    .stage-box { display: none; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #0d1420; }
+    .stage-slot .stage-box { display: block; }
     #cubeCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
     #cubeCanvas:active { cursor: grabbing; }
     .stage-tip {
@@ -43,33 +118,11 @@
       padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
       background: var(--panel); font-size: 13px; color: var(--accent); min-height: 42px;
     }
-    .key-pending {
-      font-size: 12px; color: var(--accent-2); min-height: 20px; padding-left: 2px;
-    }
+    .key-pending { font-size: 12px; color: var(--accent-2); min-height: 20px; padding-left: 2px; }
     .key-pending.on { color: var(--accent); font-weight: 600; }
-    .shortcut-grid { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
-    .shortcut-row { display: flex; flex-direction: column; gap: 4px; }
-    .shortcut-grid .keys { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
-    kbd {
-      display: inline-block; min-width: 22px; text-align: center; padding: 2px 6px;
-      border: 1px solid rgba(140,175,220,0.4); border-bottom-width: 2px; border-radius: 5px;
-      background: #23334a; color: var(--text); font: 600 11px/1.5 ui-monospace, Menlo, monospace;
-    }
-    .shortcut-grid span { color: var(--muted); font-size: 11px; }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    button { font-family: inherit; cursor: pointer; }
-    .btn {
-      border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
-      padding: 8px 14px; border-radius: 9px; font-size: 13px; transition: 0.15s ease;
-    }
-    .btn:hover { border-color: var(--accent-2); background: #22334a; }
-    .btn.primary { background: var(--accent); color: #20160a; border-color: var(--accent); font-weight: 600; }
-    .btn.primary:hover { background: #ffc46b; }
     .speed-group { display: flex; gap: 4px; margin-left: auto; align-items: center; }
     .speed-group span { font-size: 11px; color: var(--muted); margin-right: 4px; }
-    .btn.tiny { padding: 5px 10px; font-size: 11px; }
-
-    .section-label { font-size: 11px; letter-spacing: 2px; color: var(--muted); margin: 4px 0 10px; }
     .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .level-tab {
       border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
@@ -77,7 +130,6 @@
     }
     .level-tab.active { border-color: var(--accent); color: var(--accent); background: rgba(255,181,71,0.1); font-weight: 600; }
     .level-desc { font-size: 12px; color: var(--muted); margin: 10px 0 0; min-height: 38px; }
-
     .formula-list { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; margin-top: 4px; }
     .formula-item {
       display: flex; flex-direction: column; gap: 2px; text-align: left;
@@ -88,7 +140,6 @@
     .formula-item span { font-size: 11px; color: var(--muted); line-height: 1.45; }
     .formula-item:hover { border-color: var(--accent-2); }
     .formula-item.active { border-color: var(--accent); background: rgba(255,181,71,0.09); }
-
     .detail { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); padding: 14px; margin-top: 4px; }
     .detail h2 { margin: 0 0 4px; font-size: 16px; }
     .detail p { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
@@ -101,7 +152,6 @@
     }
     .token:hover { border-color: var(--accent); color: var(--accent); }
     .token.active { background: var(--accent); color: #20160a; border-color: var(--accent); }
-
     .legend { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); padding: 14px; margin-top: 4px; }
     .legend-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; font-size: 12px; }
     .legend-grid div { display: flex; gap: 8px; align-items: baseline; }
@@ -109,121 +159,266 @@
     .legend-grid span { color: var(--muted); font-size: 11px; }
     .legend-note { font-size: 11px; color: var(--muted); margin-top: 10px; border-top: 1px solid var(--line); padding-top: 9px; line-height: 1.7; }
     .hr { height: 1px; background: var(--line); margin: 16px 0; }
+    .shortcut-grid { display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+    .shortcut-row { display: flex; flex-direction: column; gap: 4px; }
+    .shortcut-grid .keys { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    kbd {
+      display: inline-block; min-width: 22px; text-align: center; padding: 2px 6px;
+      border: 1px solid rgba(140,175,220,0.4); border-bottom-width: 2px; border-radius: 5px;
+      background: #23334a; color: var(--text); font: 600 11px/1.5 ui-monospace, Menlo, monospace;
+    }
+    .shortcut-grid span { color: var(--muted); font-size: 11px; }
+
+    /* ---------- 挑战 ---------- */
+    .challenge { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 24px 28px; width: 100%; }
+    .challenge-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; justify-content: center; }
+    .ch-level { font-size: 13px; color: var(--accent); font-weight: 600; letter-spacing: 1px; }
+    .ch-formula { font-size: 16px; font-weight: 600; }
+    .ch-progress { font-size: 12px; color: var(--accent-2); }
+    .challenge .stage-slot { flex: 1; width: 100%; max-width: 760px; min-height: 300px; }
+    .ch-message { font-size: 13px; min-height: 22px; color: var(--accent); text-align: center; }
+    .ch-message.ok { color: var(--wx); font-weight: 600; }
+    .ch-formula-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 900px; }
+    .ch-step {
+      min-width: 36px; padding: 5px 8px; border-radius: 7px; font-size: 14px; font-weight: 700;
+      border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+    }
+    .ch-step.done { color: var(--accent-2); border-color: rgba(78,168,255,0.4); }
+    .ch-step.next { background: var(--accent); color: #20160a; border-color: var(--accent); }
+    .ch-keys-wrap { width: 100%; max-width: 900px; text-align: center; }
+    .ch-keys { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
+    .ch-key {
+      min-width: 46px; padding: 8px 10px; border-radius: 9px; font-size: 15px; font-weight: 700;
+      border: 1px solid rgba(140,175,220,0.3); background: #23334a; color: var(--text);
+    }
+    .ch-key:hover { border-color: var(--accent); color: var(--accent); }
+    .ch-key.next { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    .ch-key-hint { font-size: 11px; color: var(--muted); text-align: center; }
+    .ch-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
     @media (max-width: 980px) {
       .app { grid-template-columns: 1fr; height: auto; }
       .stage { height: 70vh; }
       .side { border-left: none; border-top: 1px solid var(--line); }
+      .option-grid { grid-template-columns: 1fr; }
+      .home-body { padding: 26px 20px 40px; }
     }
   </style>
-  <script type="module" crossorigin src="/cubelab/assets/index-BEhWJOvI.js"></script>
+  <script type="module" crossorigin src="/cubelab/assets/index-C13eOvuV.js"></script>
 </head>
 <body>
-  <div class="app">
-    <div class="stage">
-      <div class="brand">
-        <h1>魔方公式学习 · Cube Lab</h1>
-        <span>点公式里的字母，或直接敲键盘字母，看魔方真的转起来</span>
+  <!-- ===== 登录 ===== -->
+  <div id="viewLogin" class="view">
+    <div class="login-card">
+      <div class="wx-icon">
+        <svg viewBox="0 0 24 24"><path d="M9.2 3.2C5.1 3.2 1.8 5.9 1.8 9.3c0 1.9 1 3.6 2.7 4.8l-.7 2.1 2.4-1.2c.9.3 1.9.4 3 .4h.6a5.6 5.6 0 0 1-.2-1.5c0-3.3 3.1-6 7-6h.6c-.6-2.6-3.6-4.7-8-4.7zm-2.4 4a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zm5.2 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8zM22.2 13.9c0-2.9-2.9-5.2-6.4-5.2s-6.4 2.3-6.4 5.2 2.9 5.2 6.4 5.2c.8 0 1.6-.1 2.4-.3l2 1-.6-1.8c1.6-1 2.6-2.4 2.6-4.1zm-8.6-1.5a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6zm4.4 0a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6z"/></svg>
       </div>
-      <div class="stage-box">
-        <canvas id="cubeCanvas"></canvas>
-        <div class="stage-tip">拖拽旋转视角 · 白上 U / 黄下 D / 绿前 F / 红右 R · 敲键盘字母立即转动</div>
-      </div>
-      <div id="status" class="status"></div>
-      <div id="keyPending" class="key-pending"></div>
-      <div class="controls">
-        <button class="btn primary" data-action="play">播放整条公式</button>
-        <button class="btn" data-action="reset">复原</button>
-        <button class="btn" data-action="scramble">打乱</button>
-        <button class="btn" data-action="undo">撤销一步</button>
-        <div class="speed-group">
-          <span>速度</span>
-          <button class="btn tiny" data-action="speed" data-ms="420">慢</button>
-          <button class="btn tiny" data-action="speed" data-ms="260">中</button>
-          <button class="btn tiny" data-action="speed" data-ms="120">快</button>
-        </div>
-      </div>
+      <h1>Cube Lab</h1>
+      <p class="login-sub">魔方公式练习 · 从层先法到 CFOP</p>
+      <button class="wx-btn" data-action="wx-login">微信授权登录</button>
+      <p id="authModeNote" class="login-note"></p>
     </div>
 
-    <div class="side">
-      <div class="section-label">01 · 选择难度</div>
-      <div class="levels">
-        <button id="levelTab0" class="level-tab" data-action="level" data-level="0">入门 · 基础手法</button>
-        <button id="levelTab1" class="level-tab" data-action="level" data-level="1">初级 · 层先法七步</button>
-        <button id="levelTab2" class="level-tab" data-action="level" data-level="2">中级 · F2L 与 OLL</button>
-        <button id="levelTab3" class="level-tab" data-action="level" data-level="3">高级 · PLL 与中层公式</button>
-      </div>
-      <p id="levelDesc" class="level-desc"></p>
-
-      <div class="hr"></div>
-      <div class="section-label">02 · 选择公式</div>
-      <div id="formulaList" class="formula-list"></div>
-
-      <div class="hr"></div>
-      <div class="section-label">03 · 逐个点击字母</div>
-      <div class="detail">
-        <h2 id="formulaName"></h2>
-        <p id="formulaNote"></p>
-        <div id="tokenCount" class="token-count"></div>
-        <div id="formulaTokens" class="tokens"></div>
-      </div>
-
-      <div class="hr"></div>
-      <div class="section-label">04 · 公式字母速查（Singmaster 记号）</div>
-      <div class="legend">
-        <div class="legend-grid">
-          <div><b>U</b><span>上层 Up（白）</span></div>
-          <div><b>D</b><span>下层 Down（黄）</span></div>
-          <div><b>L</b><span>左层 Left（橙）</span></div>
-          <div><b>R</b><span>右层 Right（红）</span></div>
-          <div><b>F</b><span>前层 Front（绿）</span></div>
-          <div><b>B</b><span>后层 Back（蓝）</span></div>
-          <div><b>M</b><span>中间层，同 L 方向</span></div>
-          <div><b>E</b><span>赤道层，同 D 方向</span></div>
-          <div><b>S</b><span>侧中层，同 F 方向</span></div>
-          <div><b>x y z</b><span>整体转，同 R / U / F</span></div>
+    <div id="authModal" class="modal">
+      <div class="modal-card">
+        <div class="modal-title">「Cube Lab」申请</div>
+        <div class="modal-desc">获取你的微信昵称、头像信息，用于记录练习进度</div>
+        <div class="modal-user">
+          <div id="authAvatar" class="avatar">魔</div>
+          <span id="authName">魔方练习者</span>
         </div>
-        <div class="legend-note">
-          字母本身 = 正对该面看顺时针 90°；后加 <b>'</b> = 逆时针 90°；后加 <b>2</b> = 转 180°。<br />
-          小写 <b>r l u d f b</b> = 连同中间层一起转两层；大写 <b>M E S</b> 只转中间层。<br />
-          <b>( )</b> 把一段连贯手法分为一组，<b>( )2</b> 表示整组做两遍。
-        </div>
-      </div>
-
-      <div class="hr"></div>
-      <div class="section-label">05 · 键盘快捷键</div>
-      <div class="legend">
-        <div class="shortcut-grid">
-          <div class="shortcut-row">
-            <div class="keys"><kbd>U</kbd><kbd>D</kbd><kbd>L</kbd><kbd>R</kbd><kbd>F</kbd><kbd>B</kbd><kbd>M</kbd><kbd>E</kbd><kbd>S</kbd><kbd>X</kbd><kbd>Y</kbd><kbd>Z</kbd></div>
-            <span>直接执行对应记号（X / Y / Z 对应整体旋转 x / y / z）</span>
-          </div>
-          <div class="shortcut-row">
-            <div class="keys"><kbd>Shift</kbd>+<kbd>字母</kbd></div>
-            <span>逆时针，等价于加 <b>'</b>，如 Shift+R → R'</span>
-          </div>
-          <div class="shortcut-row">
-            <div class="keys"><kbd>Option</kbd>/<kbd>Alt</kbd>+<kbd>字母</kbd></div>
-            <span>双层宽转，等价于小写，如 Alt+R → r（仅 U D L R F B 可用，可与 Shift 叠加）</span>
-          </div>
-          <div class="shortcut-row">
-            <div class="keys"><kbd>2</kbd> 或 <kbd>'</kbd></div>
-            <span>一次性前缀：先按它，再按字母即带该后缀；再按一次取消</span>
-          </div>
-          <div class="shortcut-row">
-            <div class="keys"><kbd>Space</kbd></div>
-            <span>播放整条公式</span>
-          </div>
-          <div class="shortcut-row">
-            <div class="keys"><kbd>Backspace</kbd><kbd>0</kbd><kbd>Esc</kbd></div>
-            <span>撤销一步 / 复原 / 清除待用前缀</span>
-          </div>
-        </div>
-        <div class="legend-note">
-          点击公式中的字母按钮与敲键盘字母走同一执行入口，效果完全一致；按钮悬停提示里会标出对应键位。
+        <div class="modal-actions">
+          <button class="btn" data-action="wx-cancel">拒绝</button>
+          <button class="wx-btn small" data-action="wx-allow">允许</button>
         </div>
       </div>
     </div>
   </div>
+
+  <!-- ===== 首页 ===== -->
+  <div id="viewHome" class="view">
+    <header class="topbar">
+      <div class="brand"><h1>Cube Lab</h1><span>魔方公式练习</span></div>
+      <div class="user">
+        <div id="userAvatar" class="avatar sm">魔</div>
+        <span id="userName"></span>
+        <button class="btn tiny" data-action="logout">退出登录</button>
+      </div>
+    </header>
+    <div class="home-body">
+      <div class="home-intro">
+        <h2>先弄懂玩法，再上手练公式</h2>
+        <p>用 Singmaster 记号把三阶魔方的转动写成公式。先到「玩法介绍」看懂每个字母对应哪一面，再挑一个难度：魔方会被打乱，你按顺序点击或敲出公式里的按键，把关键色块转回原位即完成。与公式无关的色块会统一显示为灰色。</p>
+      </div>
+      <div class="option-grid">
+        <button class="option-card" data-action="go" data-view="intro">
+          <span class="tag">00 · HOW TO PLAY</span>
+          <b>玩法介绍</b>
+          <span>字母记号速查、公式体系、可交互演示魔方与键盘快捷键说明。</span>
+          <span class="meta">先看这个 →</span>
+        </button>
+        <button class="option-card" data-action="challenge" data-level="1">
+          <span class="tag">01 · BEGINNER</span>
+          <b>初级 · 层先法</b>
+          <span>经典七步还原，只用 U D L R F B 六个面层字母与 ' / 2 后缀。</span>
+          <span class="meta">7 个关卡 · 基础快捷键</span>
+        </button>
+        <button class="option-card" data-action="challenge" data-level="2">
+          <span class="tag">02 · INTERMEDIATE</span>
+          <b>中级 · F2L 与 OLL</b>
+          <span>进入 CFOP，出现整体旋转 x/y/z、小写双层宽转与括号分组。</span>
+          <span class="meta">8 个关卡 · 进阶快捷键</span>
+        </button>
+        <button class="option-card" data-action="challenge" data-level="3">
+          <span class="tag">03 · ADVANCED</span>
+          <b>高级 · PLL 与中层公式</b>
+          <span>长公式、M/E/S 中间层、x 整体旋转与多组 PLL 换法。</span>
+          <span class="meta">8 个关卡 · 全记号快捷键</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 玩法介绍（原有交互页面） ===== -->
+  <div id="viewIntro" class="view">
+    <header class="topbar">
+      <div class="brand"><h1>玩法介绍</h1><span>点公式里的字母，或直接敲键盘字母，看魔方真的转起来</span></div>
+      <button class="btn" data-action="go" data-view="home">返回首页</button>
+    </header>
+    <div class="app">
+      <div class="stage">
+        <div id="introSlot" class="stage-slot"></div>
+        <div id="status" class="status"></div>
+        <div id="keyPending" class="key-pending"></div>
+        <div class="controls">
+          <button class="btn primary" data-action="play">播放整条公式</button>
+          <button class="btn" data-action="reset">复原</button>
+          <button class="btn" data-action="scramble">打乱</button>
+          <button class="btn" data-action="undo">撤销一步</button>
+          <div class="speed-group">
+            <span>速度</span>
+            <button class="btn tiny" data-action="speed" data-ms="420">慢</button>
+            <button class="btn tiny" data-action="speed" data-ms="260">中</button>
+            <button class="btn tiny" data-action="speed" data-ms="120">快</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="section-label">01 · 选择难度</div>
+        <div class="levels">
+          <button id="levelTab0" class="level-tab" data-action="level" data-level="0">入门 · 基础手法</button>
+          <button id="levelTab1" class="level-tab" data-action="level" data-level="1">初级 · 层先法七步</button>
+          <button id="levelTab2" class="level-tab" data-action="level" data-level="2">中级 · F2L 与 OLL</button>
+          <button id="levelTab3" class="level-tab" data-action="level" data-level="3">高级 · PLL 与中层公式</button>
+        </div>
+        <p id="levelDesc" class="level-desc"></p>
+
+        <div class="hr"></div>
+        <div class="section-label">02 · 选择公式</div>
+        <div id="formulaList" class="formula-list"></div>
+
+        <div class="hr"></div>
+        <div class="section-label">03 · 逐个点击字母</div>
+        <div class="detail">
+          <h2 id="formulaName"></h2>
+          <p id="formulaNote"></p>
+          <div id="tokenCount" class="token-count"></div>
+          <div id="formulaTokens" class="tokens"></div>
+        </div>
+
+        <div class="hr"></div>
+        <div class="section-label">04 · 公式字母速查（Singmaster 记号）</div>
+        <div class="legend">
+          <div class="legend-grid">
+            <div><b>U</b><span>上层 Up（白）</span></div>
+            <div><b>D</b><span>下层 Down（黄）</span></div>
+            <div><b>L</b><span>左层 Left（橙）</span></div>
+            <div><b>R</b><span>右层 Right（红）</span></div>
+            <div><b>F</b><span>前层 Front（绿）</span></div>
+            <div><b>B</b><span>后层 Back（蓝）</span></div>
+            <div><b>M</b><span>中间层，同 L 方向</span></div>
+            <div><b>E</b><span>赤道层，同 D 方向</span></div>
+            <div><b>S</b><span>侧中层，同 F 方向</span></div>
+            <div><b>x y z</b><span>整体转，同 R / U / F</span></div>
+          </div>
+          <div class="legend-note">
+            字母本身 = 正对该面看顺时针 90°；后加 <b>'</b> = 逆时针 90°；后加 <b>2</b> = 转 180°。<br />
+            小写 <b>r l u d f b</b> = 连同中间层一起转两层；大写 <b>M E S</b> 只转中间层。<br />
+            <b>( )</b> 把一段连贯手法分为一组，<b>( )2</b> 表示整组做两遍。
+          </div>
+        </div>
+
+        <div class="hr"></div>
+        <div class="section-label">05 · 键盘快捷键</div>
+        <div class="legend">
+          <div class="shortcut-grid">
+            <div class="shortcut-row">
+              <div class="keys"><kbd>U</kbd><kbd>D</kbd><kbd>L</kbd><kbd>R</kbd><kbd>F</kbd><kbd>B</kbd><kbd>M</kbd><kbd>E</kbd><kbd>S</kbd><kbd>X</kbd><kbd>Y</kbd><kbd>Z</kbd></div>
+              <span>直接执行对应记号（X / Y / Z 对应整体旋转 x / y / z）</span>
+            </div>
+            <div class="shortcut-row">
+              <div class="keys"><kbd>Shift</kbd>+<kbd>字母</kbd></div>
+              <span>逆时针，等价于加 <b>'</b>，如 Shift+R → R'</span>
+            </div>
+            <div class="shortcut-row">
+              <div class="keys"><kbd>Option</kbd>/<kbd>Alt</kbd>+<kbd>字母</kbd></div>
+              <span>双层宽转，等价于小写，如 Alt+R → r（仅 U D L R F B 可用，可与 Shift 叠加）</span>
+            </div>
+            <div class="shortcut-row">
+              <div class="keys"><kbd>2</kbd> 或 <kbd>'</kbd></div>
+              <span>一次性前缀：先按它，再按字母即带该后缀；再按一次取消</span>
+            </div>
+            <div class="shortcut-row">
+              <div class="keys"><kbd>Space</kbd></div>
+              <span>播放整条公式</span>
+            </div>
+            <div class="shortcut-row">
+              <div class="keys"><kbd>Backspace</kbd><kbd>0</kbd><kbd>Esc</kbd></div>
+              <span>撤销一步 / 复原 / 清除待用前缀</span>
+            </div>
+          </div>
+          <div class="legend-note">
+            点击公式中的字母按钮与敲键盘字母走同一执行入口，效果完全一致；按钮悬停提示里会标出对应键位。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 挑战 ===== -->
+  <div id="viewChallenge" class="view">
+    <header class="topbar">
+      <div class="brand"><h1 id="chTitle">公式练习</h1><span>按顺序点击按键或敲键盘，把魔方转回复原</span></div>
+      <button class="btn" data-action="go" data-view="home">返回首页</button>
+    </header>
+    <div class="challenge">
+      <div class="challenge-head">
+        <div id="chLevel" class="ch-level"></div>
+        <div id="chFormula" class="ch-formula"></div>
+        <div id="chProgress" class="ch-progress"></div>
+      </div>
+      <div id="challengeSlot" class="stage-slot"></div>
+      <div id="chMessage" class="ch-message"></div>
+      <div id="chTokens" class="ch-formula-row"></div>
+      <div class="ch-keys-wrap">
+        <div class="section-label">快捷键（点击按钮或直接敲键盘）</div>
+        <div id="chKeys" class="ch-keys"></div>
+      </div>
+      <div id="chKeyHint" class="ch-key-hint"></div>
+      <div class="ch-actions">
+        <button class="btn" data-action="ch-restart">重来本关</button>
+        <button class="btn" data-action="ch-next">下一关</button>
+        <button class="btn primary" data-action="go" data-view="intro">查看玩法介绍</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D 舞台：由 CubeScene.attach 移动到当前视图的槽位 -->
+  <div id="stageBox" class="stage-box">
+    <canvas id="cubeCanvas"></canvas>
+    <div id="stageTip" class="stage-tip"></div>
+  </div>
+
 </body>
 </html>
