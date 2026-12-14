@@ -20,7 +20,15 @@ const FACES = {
 const DOUBLE_LAYER = { r: 'R', l: 'L', u: 'U', d: 'D', f: 'F', b: 'B' }
 
 const COLORS = { R: 0xc41e3a, L: 0xff5800, U: 0xf6f6f0, D: 0xffd400, F: 0x009c58, B: 0x0051ba }
+// 材质数组顺序与 Cubie 六个面一一对应：[+x, -x, +y, -y, +z, -z]
+const FACE_KEYS = ['R', 'L', 'U', 'D', 'F', 'B']
+const DIRS = [
+  new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0),
+  new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0),
+  new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)
+]
 const DARK = 0x1b2029
+const GREY = 0x4a5568   // 与公式无关的色块统一置灰
 const GAP = 1.02
 const SIZE = 0.96
 
@@ -80,6 +88,14 @@ function material(color) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.04 })
 }
 
+// 贴纸法线（世界方向）落在哪个面上
+function dominantFace(v) {
+  const ax = Math.abs(v.x), ay = Math.abs(v.y), az = Math.abs(v.z)
+  if (ax >= ay && ax >= az) return v.x > 0 ? 'R' : 'L'
+  if (ay >= az) return v.y > 0 ? 'U' : 'D'
+  return v.z > 0 ? 'F' : 'B'
+}
+
 export function createCubeScene(args) {
   const [canvas, callbacks] = args
   const scene = new THREE.Scene()
@@ -123,10 +139,11 @@ export function createCubeScene(args) {
   const edgeGeo = new THREE.EdgesGeometry(boxGeo)
   const edgeMat = new THREE.LineBasicMaterial({ color: 0x090c12, transparent: true, opacity: 0.85 })
   const darkMat = material(DARK)
-  const colorMats = {}
-  for (const k of Object.keys(COLORS)) colorMats[k] = material(COLORS[k])
 
   let cubies = []
+  let focusFaces = null   // null = 全部彩色；Set = 只高亮这些面，其余灰
+  const tmpDir = new THREE.Vector3()
+
   function buildCubies() {
     for (const c of cubies) cubeGroup.remove(c)
     cubies = []
@@ -134,22 +151,47 @@ export function createCubeScene(args) {
       for (let y = -1; y <= 1; y++) {
         for (let z = -1; z <= 1; z++) {
           if (x === 0 && y === 0 && z === 0) continue
-          const mats = [
-            x === 1 ? colorMats.R : darkMat,
-            x === -1 ? colorMats.L : darkMat,
-            y === 1 ? colorMats.U : darkMat,
-            y === -1 ? colorMats.D : darkMat,
-            z === 1 ? colorMats.F : darkMat,
-            z === -1 ? colorMats.B : darkMat
-          ]
+          const outer = [x === 1, x === -1, y === 1, y === -1, z === 1, z === -1]
+          const mats = []
+          const cols = []
+          for (let i = 0; i < 6; i++) {
+            if (outer[i]) {
+              const hex = COLORS[FACE_KEYS[i]]
+              mats.push(material(hex))
+              cols.push(hex)
+            } else {
+              mats.push(darkMat)
+              cols.push(null)
+            }
+          }
           const m = new THREE.Mesh(boxGeo, mats)
           m.position.set(x * GAP, y * GAP, z * GAP)
           m.castShadow = true
           m.receiveShadow = true
           m.userData.coord = { x, y, z }
+          m.userData.stickerMats = mats
+          m.userData.stickerColors = cols
           m.add(new THREE.LineSegments(edgeGeo, edgeMat))
           cubeGroup.add(m)
           cubies.push(m)
+        }
+      }
+    }
+    applyFocus()
+  }
+
+  // 按当前朝向把「与公式无关的贴纸」置灰；转动后重新计算，关键色块会随转动移动
+  function applyFocus() {
+    for (const c of cubies) {
+      const mats = c.userData.stickerMats
+      const cols = c.userData.stickerColors
+      for (let i = 0; i < 6; i++) {
+        if (cols[i] === null) continue
+        if (!focusFaces) {
+          mats[i].color.setHex(cols[i])
+        } else {
+          tmpDir.copy(DIRS[i]).applyQuaternion(c.quaternion)
+          mats[i].color.setHex(focusFaces.has(dominantFace(tmpDir)) ? cols[i] : GREY)
         }
       }
     }
@@ -187,6 +229,7 @@ export function createCubeScene(args) {
       pivot, parts, axis: p.axis, angle: p.angle, token: job.token,
       index: job.index === undefined ? -1 : job.index,
       record: job.record !== false,
+      duration: job.duration || stepDuration,
       start: performance.now()
     }
     onMove(job.token, active.index)
@@ -208,6 +251,7 @@ export function createCubeScene(args) {
       c.userData.coord = coord
       c.position.set(coord.x * GAP, coord.y * GAP, coord.z * GAP)
     }
+    applyFocus()
     if (active.record) history.push(token)
     lastMove = token
     active = null
@@ -249,7 +293,7 @@ export function createCubeScene(args) {
   function animate() {
     clock.getDelta()
     if (active) {
-      const t = Math.min(1, (performance.now() - active.start) / stepDuration)
+      const t = Math.min(1, (performance.now() - active.start) / active.duration)
       const eased = 1 - Math.pow(1 - t, 3)
       active.pivot.rotation[active.axis] = active.angle * eased
       if (t >= 1) finishMove()
@@ -268,6 +312,44 @@ export function createCubeScene(args) {
       const list = Array.isArray(tokens) ? tokens : expandFormula(String(tokens))
       queue.push(...list.map((token, index) => ({ token, index })))
       processQueue()
+    },
+    // 关卡初始化：从复原态用给定序列快速打乱（通常是目标公式的逆序列）
+    setup(tokens) {
+      if (active) {
+        cubeGroup.remove(active.pivot)
+        active = null
+      }
+      queue = []
+      history = []
+      lastMove = ''
+      viewGroup.rotation.set(0, 0, 0)
+      buildCubies()
+      queue.push(...tokens.map((token) => ({ token, index: -1, record: false, duration: 80 })))
+      processQueue()
+    },
+    // 只高亮公式涉及的面，其余色块置灰；传空数组恢复全彩
+    setFocus(faces) {
+      focusFaces = faces && faces.length ? new Set(faces) : null
+      applyFocus()
+    },
+    // 把舞台节点移动到当前视图的槽位，保证 canvas 尺寸正确
+    attach(slotId) {
+      const slot = document.getElementById(slotId)
+      if (!slot) return
+      const box = canvas.parentElement
+      if (box && box.parentElement !== slot) slot.appendChild(box)
+      resize()
+    },
+    isSolved() {
+      for (const c of cubies) {
+        const cols = c.userData.stickerColors
+        for (let i = 0; i < 6; i++) {
+          if (cols[i] === null) continue
+          tmpDir.copy(DIRS[i]).applyQuaternion(c.quaternion)
+          if (COLORS[dominantFace(tmpDir)] !== cols[i]) return false
+        }
+      }
+      return true
     },
     reset() {
       if (active) {
@@ -314,6 +396,8 @@ export function createCubeScene(args) {
         lastMove,
         moves: history.length,
         count: cubies.length,
+        solved: api.isSolved(),
+        focus: focusFaces ? [...focusFaces] : null,
         hash
       }
     }

@@ -36,7 +36,7 @@ let private doc: IDocument = jsNative
 
 let private el id = doc.getElementById id
 
-// ---------- Three.js 桥 ----------
+// ---------- JS 桥 ----------
 
 type ICubeScene =
     abstract rotate: string -> unit
@@ -45,12 +45,30 @@ type ICubeScene =
     abstract scramble: unit -> unit
     abstract undo: unit -> unit
     abstract setSpeed: float -> unit
+    abstract setup: string[] -> unit
+    abstract setFocus: string[] -> unit
+    abstract attach: string -> unit
 
 [<Import("createCubeScene", "./CubeScene.js")>]
 let private createCubeScene: (obj * obj) -> obj = jsNative
 
 [<Import("expandFormula", "./CubeScene.js")>]
 let private expandFormula: string -> string[] = jsNative
+
+[<Import("getSessionName", "./WeChatAuth.js")>]
+let private getSessionName: unit -> string = jsNative
+
+[<Import("getSessionAvatar", "./WeChatAuth.js")>]
+let private getSessionAvatar: unit -> string = jsNative
+
+[<Import("authorize", "./WeChatAuth.js")>]
+let private authorize: System.Func<obj, unit> -> unit = jsNative
+
+[<Import("logout", "./WeChatAuth.js")>]
+let private wechatLogout: unit -> unit = jsNative
+
+[<Import("authMode", "./WeChatAuth.js")>]
+let private authMode: unit -> string = jsNative
 
 // ---------- 公式库 ----------
 
@@ -109,23 +127,52 @@ let private levels: Level list =
             f "l4g" "PLL F-perm（含括号）" "括号把一段连贯手法标成一组，便于记忆。" "R' U' F' (R U R' U') R' F R2 U' R' U' R U R' U R"
             f "l4h" "PLL E-perm" "对换两组对角角块，x' 开头 x 结尾保持持握。" "x' R U' R' D R U R' D' R U R' D R U' R' D' x" ] } ]
 
+// 每个挑战难度可用的快捷键按钮组（token 级，类似 R / R'）
+let private challengeKeys =
+    [| [| "U"; "U'"; "U2"; "R"; "R'"; "R2"; "F"; "F'"; "F2"; "L"; "L'"; "D"; "D'"; "B"; "B'" |]
+       [| "U"; "U'"; "U2"; "R"; "R'"; "R2"; "F"; "F'"; "f"; "f'"; "r"; "r'"; "y"; "y'"; "L"; "L'"; "B"; "B'"; "D"; "D'" |]
+       [| "M"; "M'"; "M2"; "U"; "U'"; "U2"; "R"; "R'"; "R2"; "F"; "F'"; "x"; "x'"; "L"; "L'"; "D"; "D2"; "B"; "B'"; "E"; "E'"; "S"; "S'" |] |]
+
+// 每个挑战难度允许的键盘字母（对应 keyToFace 里的记号）
+let private challengeKb = [| "UDLRFB"; "UDLRFBXYZ"; "UDLRFBMESXYZ" |]
+
 // ---------- 状态 ----------
 
+type View = Login | Home | Intro | Challenge
+
 type State =
-    { level: int
+    { view: View
+      userName: string
+      userAvatar: string
+      level: int
       formulaId: string
       activeIndex: int
       lastToken: string
       playing: bool
-      pending: string }
+      pending: string
+      busy: bool
+      challengeLevel: int
+      challengeFormula: int
+      progress: int
+      finished: bool
+      message: string }
 
 let mutable private state =
-    { level = 0
+    { view = Login
+      userName = ""
+      userAvatar = ""
+      level = 0
       formulaId = "l1a"
       activeIndex = -1
       lastToken = ""
       playing = false
-      pending = "" }
+      pending = ""
+      busy = false
+      challengeLevel = 1
+      challengeFormula = 0
+      progress = 0
+      finished = false
+      message = "" }
 
 // 键位 → 记号字母（x/y/z 本身就是小写记号）
 let private keyToFace =
@@ -150,25 +197,52 @@ let private keyHintForToken (t: string) =
         + (if t.EndsWith("'") then "（Shift 或先按 '）" elif t.EndsWith("2") then "（先按 2）" else "")
     keys
 
+let private esc (s: string) =
+    s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+
 let private currentLevel () = levels.[state.level]
 let private currentFormula () =
     currentLevel().formulas |> List.find (fun x -> x.id = state.formulaId)
 
-let private esc (s: string) =
-    s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+let private challengeLevelDef () = levels.[state.challengeLevel]
+let private challengeFormulaDef () =
+    (challengeLevelDef()).formulas.[state.challengeFormula]
+let private challengeTokens () = expandFormula (challengeFormulaDef()).text
 
-let private render () =
+let private inverseFs (t: string) =
+    if t.EndsWith("2") then t
+    elif t.EndsWith("'") then string t.[0]
+    else t + "'"
+
+// 由公式字母推导「关注的面」：这些面上的色块保留原色，其余置灰
+let private focusFor (tokens: string[]) =
+    tokens
+    |> Array.map (fun t ->
+        let up = (string t.[0]).ToUpperInvariant()
+        match up with
+        | "X" -> "R"
+        | "Y" -> "U"
+        | "Z" -> "F"
+        | "M" -> "L"
+        | "E" -> "D"
+        | "S" -> "F"
+        | x when "UDLRFB".Contains x -> x
+        | _ -> "")
+    |> Array.filter (fun x -> x <> "")
+    |> Array.distinct
+
+// ---------- 渲染 ----------
+
+let private renderIntro () =
     let lv = currentLevel ()
     let fo = currentFormula ()
     let tokens = expandFormula fo.text
 
-    // 难度标签
     for i in 0 .. levels.Length - 1 do
         let b = el (sprintf "levelTab%d" i)
         b.className <- if i = state.level then "level-tab active" else "level-tab"
     el("levelDesc").textContent <- lv.desc
 
-    // 公式列表
     el("formulaList").innerHTML <-
         lv.formulas
         |> List.map (fun x ->
@@ -177,7 +251,6 @@ let private render () =
                 cls x.id (esc x.name) (esc x.note))
         |> String.concat ""
 
-    // 公式详情
     el("formulaName").textContent <- fo.name
     el("formulaNote").textContent <- fo.note
     el("tokenCount").textContent <- sprintf "共 %d 步 · 点击字母或直接敲键盘执行" tokens.Length
@@ -189,7 +262,6 @@ let private render () =
                 cls t t (keyHintForToken t) t)
         |> String.concat ""
 
-    // 状态
     let status =
         if state.playing then sprintf "正在执行：%s" state.lastToken
         elif state.lastToken <> "" then sprintf "已执行：%s · 可继续点击字母或播放整条公式" state.lastToken
@@ -204,6 +276,57 @@ let private render () =
         hint.className <- "key-pending on"
         hint.textContent <- sprintf "待用前缀：%s → 下一个字母将执行 <%s>，再按一次取消" state.pending state.pending
 
+let private renderChallenge () =
+    let lv = challengeLevelDef ()
+    let fo = challengeFormulaDef ()
+    let tokens = challengeTokens ()
+    el("chTitle").textContent <- lv.label
+    el("chLevel").textContent <- sprintf "第 %d 关 / %d" (state.challengeFormula + 1) lv.formulas.Length
+    el("chFormula").textContent <- fo.name
+    el("chProgress").textContent <- sprintf "进度 %d / %d" state.progress tokens.Length
+    el("chTokens").innerHTML <-
+        tokens
+        |> Array.mapi (fun i t ->
+            let cls =
+                if i < state.progress then "ch-step done"
+                elif i = state.progress && not state.finished then "ch-step next"
+                else "ch-step"
+            sprintf "<span class=\"%s\">%s</span>" cls (esc t))
+        |> String.concat ""
+    let expected = if state.progress < tokens.Length && not state.finished then tokens.[state.progress] else ""
+    el("chKeys").innerHTML <-
+        challengeKeys.[state.challengeLevel - 1]
+        |> Array.map (fun t ->
+            let cls = if t = expected then "ch-key next" else "ch-key"
+            sprintf "<button class=\"%s\" data-action=\"ch-key\" data-token=\"%s\" title=\"点击执行 %s\">%s</button>"
+                cls t t (esc t))
+        |> String.concat ""
+    el("chMessage").textContent <- state.message
+    el("chMessage").className <- if state.finished then "ch-message ok" else "ch-message"
+    let kbHint =
+        if state.challengeLevel = 1 then "键盘：字母键直接转动 · Shift 逆时针 · 2 / ' 前缀 · 拖拽可旋转视角"
+        else "键盘：字母键直接转动 · Shift 逆时针 · 2 / ' 前缀 · Option 双层宽转 · 拖拽可旋转视角"
+    el("chKeyHint").textContent <- kbHint
+
+let private render () =
+    match state.view with
+    | Login ->
+        let note =
+            if authMode () = "oauth" then "当前为微信网页授权模式"
+            else "当前为演示授权模式：本地可直接完成登录；配置 AppID 与回调域名后，在微信内打开会自动走官方网页授权。"
+        el("authModeNote").textContent <- note
+    | Home ->
+        el("userName").textContent <- state.userName
+        let av = el "userAvatar"
+        if state.userAvatar <> "" then
+            av.setAttribute("style", sprintf "background-image:url('%s')" state.userAvatar)
+            av.textContent <- ""
+        else
+            av.setAttribute("style", "")
+            av.textContent <- (if state.userName <> "" then string state.userName.[0] else "魔")
+    | Intro -> renderIntro ()
+    | Challenge -> renderChallenge ()
+
 // ---------- 回调 ----------
 
 let private callbacks =
@@ -212,21 +335,43 @@ let private callbacks =
             state <- { state with lastToken = token; activeIndex = idx; playing = true }
             render ())
           "onIdle" ==> System.Func<unit, unit>(fun () ->
-            state <- { state with playing = false; activeIndex = -1 }
+            state <- { state with playing = false; activeIndex = -1; busy = false }
+            if state.view = Challenge && not state.finished && state.progress > 0
+               && state.progress = (challengeTokens ()).Length then
+                state <- { state with finished = true; message = "完成！魔方已复原，这条公式练成了。" }
             render ()) ]
 
 let private scene: ICubeScene = createCubeScene (el "cubeCanvas", callbacks) :?> ICubeScene
 
-// ---------- 交互 ----------
+// ---------- 视图 ----------
+
+let private showView v =
+    state <- { state with view = v; pending = "" }
+    for (id, target) in [ "viewLogin", Login; "viewHome", Home; "viewIntro", Intro; "viewChallenge", Challenge ] do
+        el(id).className <- if target = v then "view active" else "view"
+    match v with
+    | Intro ->
+        scene.setFocus [||]
+        scene.reset ()
+        scene.setSpeed 260.0
+        scene.attach "introSlot"
+        el("stageTip").textContent <- "拖拽旋转视角 · 白上 U / 黄下 D / 绿前 F / 红右 R · 敲键盘字母立即转动"
+    | Challenge ->
+        scene.attach "challengeSlot"
+        el("stageTip").textContent <- "拖拽旋转视角 · 灰色色块与当前公式无关"
+    | _ -> ()
+    render ()
+
+// ---------- 玩法介绍交互 ----------
 
 let private selectLevel n =
     let lv = levels.[n]
-    state <- { level = n
-               formulaId = lv.formulas.Head.id
-               activeIndex = -1
-               lastToken = ""
-               playing = false
-               pending = "" }
+    state <- { state with level = n
+                          formulaId = lv.formulas.Head.id
+                          activeIndex = -1
+                          lastToken = ""
+                          playing = false
+                          pending = "" }
     scene.reset ()
     render ()
 
@@ -235,7 +380,6 @@ let private selectFormula id =
     scene.reset ()
     render ()
 
-// 点击字母按钮与键盘快捷键共用同一入口
 let private executeToken (t: string) =
     state <- { state with lastToken = t; pending = "" }
     scene.rotate t
@@ -253,63 +397,153 @@ let private setPending (p: string) =
     state <- { state with pending = p }
     render ()
 
+// ---------- 挑战交互 ----------
+
+// 用目标公式的逆序列打乱，按公式顺序执行正好复原
+let private setupChallenge () =
+    let tokens = challengeTokens ()
+    let inverse = tokens |> Array.rev |> Array.map inverseFs
+    state <- { state with progress = 0; finished = false; message = ""; pending = ""
+                          lastToken = ""; activeIndex = -1; playing = false; busy = true }
+    scene.setSpeed 150.0
+    scene.setFocus (focusFor tokens)
+    scene.setup inverse
+    render ()
+
+let private startChallenge level =
+    state <- { state with challengeLevel = level; challengeFormula = 0 }
+    showView Challenge
+    setupChallenge ()
+
+let private tryChallengeToken (t: string) =
+    if state.finished || state.busy then ()
+    else
+        let tokens = challengeTokens ()
+        let expected = tokens.[state.progress]
+        if t <> expected then
+            state <- { state with message = sprintf "顺序不对，下一步应该按 <%s>" expected; pending = "" }
+            render ()
+        else
+            state <- { state with progress = state.progress + 1; message = ""; pending = ""; lastToken = t }
+            scene.rotate t
+            render ()
+
+let private nextChallenge () =
+    let n = (challengeLevelDef()).formulas.Length
+    state <- { state with challengeFormula = (state.challengeFormula + 1) % n }
+    setupChallenge ()
+
+// ---------- 事件 ----------
+
 doc.addEventListener(
     "click",
     System.Func<obj, unit>(fun ev ->
         let event = ev :?> IEvent
-        let tokenBtn = event.target.closest "[data-token]"
-        if not (isNull tokenBtn) then
-            executeToken (tokenBtn.getAttribute "data-token")
-        else
-            let button = event.target.closest "[data-action]"
-            if not (isNull button) then
-                let action = button.getAttribute "data-action"
-                match action with
-                | "level" -> selectLevel (int (button.getAttribute "data-level"))
-                | "formula" -> selectFormula (button.getAttribute "data-id")
-                | "play" -> playCurrent ()
-                | "reset" -> resetAll ()
-                | "scramble" -> scene.scramble ()
-                | "undo" -> scene.undo ()
-                | "speed" -> scene.setSpeed (float (button.getAttribute "data-ms"))
-                | _ -> ()))
+        let button = event.target.closest "[data-action]"
+        if not (isNull button) then
+            let action = button.getAttribute "data-action"
+            match action with
+            | "wx-login" -> el("authModal").className <- "modal show"
+            | "wx-cancel" -> el("authModal").className <- "modal"
+            | "wx-allow" ->
+                el("authModal").className <- "modal"
+                authorize (System.Func<obj, unit>(fun _ ->
+                    state <- { state with userName = getSessionName (); userAvatar = getSessionAvatar () }
+                    showView Home))
+            | "logout" ->
+                wechatLogout ()
+                state <- { state with userName = ""; userAvatar = "" }
+                showView Login
+            | "go" ->
+                (match button.getAttribute "data-view" with
+                 | "intro" -> showView Intro
+                 | _ -> showView Home)
+            | "challenge" -> startChallenge (int (button.getAttribute "data-level"))
+            | "level" -> selectLevel (int (button.getAttribute "data-level"))
+            | "formula" -> selectFormula (button.getAttribute "data-id")
+            | "play" -> playCurrent ()
+            | "reset" -> resetAll ()
+            | "scramble" -> scene.scramble ()
+            | "undo" -> scene.undo ()
+            | "speed" -> scene.setSpeed (float (button.getAttribute "data-ms"))
+            | "ch-key" -> tryChallengeToken (button.getAttribute "data-token")
+            | "ch-restart" -> setupChallenge ()
+            | "ch-next" -> nextChallenge ()
+            | _ -> ()
+        elif state.view = Intro then
+            let tokenBtn = event.target.closest "[data-token]"
+            if not (isNull tokenBtn) then executeToken (tokenBtn.getAttribute "data-token")
+        else ()))
 
-// 键盘快捷键：字母键直接执行对应转动
 doc.addEventListener(
     "keydown",
     System.Func<obj, unit>(fun ev ->
         let e = ev :?> IKeyboardEvent
         // Ctrl / Cmd 组合留给浏览器快捷键，不拦截
         if not (e.ctrlKey || e.metaKey) then
-            match Map.tryFind e.code keyToFace with
-            | Some face when not e.repeat ->
-                e.preventDefault ()
-                let wide = e.altKey && "UDLRFB".Contains face
-                let letter = if wide then face.ToLowerInvariant() else face
-                let suffix =
-                    if state.pending <> "" then state.pending
-                    elif e.shiftKey then "'"
-                    else ""
-                executeToken (letter + suffix)
-            | Some _ -> e.preventDefault ()   // 长按不重复触发
-            | None ->
-                match e.code with
-                | "Digit2" ->
+            if state.view = Login || state.view = Home then ()
+            elif state.view = Challenge then
+                match Map.tryFind e.code keyToFace with
+                | Some face when not e.repeat ->
                     e.preventDefault ()
-                    setPending (if state.pending = "2" then "" else "2")
-                | "Quote" ->
+                    let allowed = challengeKb.[state.challengeLevel - 1]
+                    let up = face.ToUpperInvariant()
+                    if allowed.Contains(up) then
+                        let wide = e.altKey && state.challengeLevel >= 2 && "UDLRFB".Contains(up)
+                        let letter = if wide then face.ToLowerInvariant() else face
+                        let suffix =
+                            if state.pending <> "" then state.pending
+                            elif e.shiftKey then "'"
+                            else ""
+                        tryChallengeToken (letter + suffix)
+                    else
+                        state <- { state with message = "该难度暂不支持这个按键" }
+                        render ()
+                | Some _ -> e.preventDefault ()
+                | None ->
+                    match e.code with
+                    | "Digit2" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "2" then "" else "2")
+                    | "Quote" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "'" then "" else "'")
+                    | "Escape" -> if state.pending <> "" then setPending ""
+                    | _ -> ()
+            else
+                match Map.tryFind e.code keyToFace with
+                | Some face when not e.repeat ->
                     e.preventDefault ()
-                    setPending (if state.pending = "'" then "" else "'")
-                | "Escape" -> if state.pending <> "" then setPending ""
-                | "Space" ->
-                    e.preventDefault ()
-                    if not e.repeat then playCurrent ()
-                | "Backspace" ->
-                    e.preventDefault ()
-                    scene.undo ()
-                | "Digit0" ->
-                    e.preventDefault ()
-                    resetAll ()
-                | _ -> ()))
+                    let wide = e.altKey && "UDLRFB".Contains face
+                    let letter = if wide then face.ToLowerInvariant() else face
+                    let suffix =
+                        if state.pending <> "" then state.pending
+                        elif e.shiftKey then "'"
+                        else ""
+                    executeToken (letter + suffix)
+                | Some _ -> e.preventDefault ()
+                | None ->
+                    match e.code with
+                    | "Digit2" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "2" then "" else "2")
+                    | "Quote" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "'" then "" else "'")
+                    | "Escape" -> if state.pending <> "" then setPending ""
+                    | "Space" ->
+                        e.preventDefault ()
+                        if not e.repeat then playCurrent ()
+                    | "Backspace" ->
+                        e.preventDefault ()
+                        scene.undo ()
+                    | "Digit0" ->
+                        e.preventDefault ()
+                        resetAll ()
+                    | _ -> ()))
 
-render ()
+// ---------- 启动 ----------
+
+let private name0 = getSessionName ()
+state <- { state with userName = name0; userAvatar = getSessionAvatar () }
+showView (if name0 = "" then Login else Home)
