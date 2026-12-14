@@ -4,7 +4,7 @@
 
 技术栈：F# + Fable 5.2.0（游戏逻辑与公式库）、Three.js（3D 魔方与转动引擎）、Vite。
 
-在线地址：https://wbing.github.io/wooden-house-survival/ （`base` 沿用仓库名，故路径仍是项目原名）
+在线地址：https://wbing.github.io/cubelab/ （仓库 `git@github.com:wbing/cubelab.git`，`base` 与仓库名一致）
 
 ## 公式里的字母有哪些（Singmaster 记号）
 
@@ -70,7 +70,7 @@ npm install
 npm start
 ```
 
-打开终端显示的地址（因 `base` 配置，路径形如 `http://localhost:5173/wooden-house-survival/`）。
+打开终端显示的地址（因 `base` 配置，路径形如 `http://localhost:5173/cubelab/`）。
 
 ```bash
 npm run build     # 产物输出到 dist3d/
