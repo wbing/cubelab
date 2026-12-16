@@ -14,10 +14,18 @@ type IElement =
     abstract getAttribute: string -> string
     abstract setAttribute: string * string -> unit
     abstract closest: string -> IElement
-    abstract addEventListener: string * System.Func<obj, unit> -> unit
 
 type IEvent =
     abstract target: IElement
+
+type IKeyboardEvent =
+    abstract code: string
+    abstract shiftKey: bool
+    abstract altKey: bool
+    abstract ctrlKey: bool
+    abstract metaKey: bool
+    abstract repeat: bool
+    abstract preventDefault: unit -> unit
 
 type IDocument =
     abstract getElementById: string -> IElement
@@ -28,480 +36,404 @@ let private doc: IDocument = jsNative
 
 let private el id = doc.getElementById id
 
-// ---------- Three.js 桥 ----------
+// ---------- JS 桥 ----------
 
-type IScene =
-    abstract sync: obj -> unit
+type ICubeScene =
+    abstract rotate: string -> unit
+    abstract play: string[] -> unit
     abstract reset: unit -> unit
+    abstract scramble: unit -> unit
+    abstract undo: unit -> unit
+    abstract setSpeed: float -> unit
+    abstract setup: string[] -> unit
+    abstract setFocus: string[] -> unit
+    abstract attach: string -> unit
 
-[<Import("createGameScene", "./ThreeScene.js")>]
-let private createGameScene: (obj * obj) -> obj = jsNative
+[<Import("createCubeScene", "./CubeScene.js")>]
+let private createCubeScene: (obj * obj) -> obj = jsNative
 
-// ---------- 模型 ----------
+[<Import("expandFormula", "./CubeScene.js")>]
+let private expandFormula: string -> string[] = jsNative
 
-type Resources =
-    { wood: int
-      food: int
-      water: int
-      stone: int
-      coal: int }
+[<Import("getSessionName", "./WeChatAuth.js")>]
+let private getSessionName: unit -> string = jsNative
 
-type Vitals =
-    { warmth: int
-      hunger: int
-      thirst: int
-      energy: int }
+[<Import("getSessionAvatar", "./WeChatAuth.js")>]
+let private getSessionAvatar: unit -> string = jsNative
 
-type Phase =
-    | Playing
-    | Won
-    | Lost of string
+[<Import("authorize", "./WeChatAuth.js")>]
+let private authorize: System.Func<obj, unit> -> unit = jsNative
+
+[<Import("logout", "./WeChatAuth.js")>]
+let private wechatLogout: unit -> unit = jsNative
+
+[<Import("authMode", "./WeChatAuth.js")>]
+let private authMode: unit -> string = jsNative
+
+// ---------- 公式库 ----------
+
+type Formula =
+    { id: string
+      name: string
+      note: string
+      text: string }
+
+type Level =
+    { label: string
+      desc: string
+      formulas: Formula list }
+
+let private f id name note text = { id = id; name = name; note = note; text = text }
+
+let private levels: Level list =
+    [ { label = "入门 · 基础手法"
+        desc = "只用 U D L R F B 六个面层字母与 ' / 2 后缀，先熟悉每个字母对应哪一面、往哪转。"
+        formulas =
+          [ f "l1a" "右手触发器（勾上回下）" "最经典的四步连动，层先法里使用频率最高。反复点字母感受右手手法。" "R U R' U'"
+            f "l1b" "左手触发器" "右手触发器的左面镜像，用于左侧角块与棱块插入。" "L' U' L U"
+            f "l1c" "三步插入" "取出角块／棱块再放回的最短手法，F2L 的基础。" "R U R'"
+            f "l1d" "六步重复触发器" "把右手触发器连做两遍，回到原点，用来练手感与节奏。" "R U R' U' R U R' U'"
+            f "l1e" "半圈转法" "后缀 2 表示转 180°，顺逆方向相同。" "R2 U2 F2" ] }
+      { label = "初级 · 层先法七步"
+        desc = "经典七步还原法，每步记 1～2 条公式即可复原任意打乱的三阶魔方。"
+        formulas =
+          [ f "l2a" "第一层：白色角块万能公式" "把角块放到目标槽上方，重复此公式直到白色朝下、侧面颜色对齐。" "R U R' U'"
+            f "l2b" "第二层：中层棱块右送" "顶层棱块侧面颜色对齐中心后，若顶面颜色属于右侧，用这条把它送入右槽。" "U R U' R' U' F' U F"
+            f "l2c" "第二层：中层棱块左送" "顶面颜色属于左侧时使用，是右送公式的镜像。" "U' L' U L U F U' F'"
+            f "l2d" "顶面黄色十字" "从点状→小拐角→一字→十字，按情况重复 1～3 次。" "F R U R' U' F'"
+            f "l2e" "顶面全黄：小鱼公式 Sune" "唯一黄色角放在左前（鱼头朝左下），保持十字完好翻转三个顶角。" "R U R' U R U2 R'"
+            f "l2f" "顶角归位：尼古拉斯公式" "循环换位三个顶层角块，把它们送进正确的角槽。" "U R U' L' U R' U' L"
+            f "l2g" "顶角翻色触发器" "魔方倒置（白顶）时反复执行，把朝下的黄色贴面翻上来。" "R' D' R D" ] }
+      { label = "中级 · F2L 与 OLL"
+        desc = "进入 CFOP：出现整体旋转 x/y/z、小写双层 r/f、括号分组 () 与 ()2。"
+        formulas =
+          [ f "l3a" "F2L 基本情况" "角棱已配对时的标准入槽手法。" "R U' R'"
+            f "l3b" "F2L 分离角棱" "角棱同色相连时用这条分开再重组。" "R U R' U' R U R'"
+            f "l3c" "F2L 含整体旋转" "y' 表示整个魔方按 U' 方向转，换一个持握角度再做左手公式。" "y' R' U' R"
+            f "l3d" "OLL 反小鱼 Anti-Sune" "小鱼公式的镜像／逆形态，处理另一种顶角朝向。" "R U2 R' U' R U' R'"
+            f "l3e" "OLL 双小鱼 Double Sune" "两条 Sune 组合，一次处理较复杂的顶角朝向。" "R U R' U R U' R' U R U2 R'"
+            f "l3f" "OLL 点状（含小写 f）" "小写 f 表示前两层一起转；用于顶面无黄色棱的「点」情况。" "F R U R' U' F' f R U R' U' f'"
+            f "l3g" "OLL T 形（含小写 r）" "小写 r 表示右边两层一起转。" "r U R' U' r' F R F'"
+            f "l3h" "括号分组重复" "() 内是一组连贯手法，括号外 2 表示整组做两遍。" "(R U R' U')2" ] }
+      { label = "高级 · PLL 与中层公式"
+        desc = "完整 CFOP 收尾：长公式、M/E/S 中间层、x 整体旋转、括号嵌套分组。"
+        formulas =
+          [ f "l4a" "PLL T-perm" "交换一对相邻角块与一对相邻棱块，最常用的 PLL 之一。" "R U R' U' R' F R2 U' R' U' R U R' F'"
+            f "l4b" "PLL Jb-perm" "相邻角块与相邻棱块的另一种换法。" "R U R' F' R U R' U' R' F R2 U' R' U'"
+            f "l4c" "PLL Ua-perm（M 层）" "M 是与 L 同方向的中层，用 M 做三棱换最顺手。" "M2 U M U2 M' U M2"
+            f "l4d" "PLL H-perm" "对换两组相对棱块，纯 M 层公式。" "M2 U M2 U2 M2 U M2"
+            f "l4e" "PLL Z-perm" "对换两组相邻棱块。" "M2 U M2 U M' U2 M2 U2 M' U2"
+            f "l4f" "PLL Ra-perm（含 x）" "x 与 x' 是整体旋转，用来把公式转到顺手的持握方向。" "x R' U R' D2 R U' R' D2 R2 x'"
+            f "l4g" "PLL F-perm（含括号）" "括号把一段连贯手法标成一组，便于记忆。" "R' U' F' (R U R' U') R' F R2 U' R' U' R U R' U R"
+            f "l4h" "PLL E-perm" "对换两组对角角块，x' 开头 x 结尾保持持握。" "x' R U' R' D R U R' D' R U R' D R U' R' D' x" ] } ]
+
+// 每个挑战难度可用的快捷键按钮组（token 级，类似 R / R'）
+let private challengeKeys =
+    [| [| "U"; "U'"; "U2"; "R"; "R'"; "R2"; "F"; "F'"; "F2"; "L"; "L'"; "D"; "D'"; "B"; "B'" |]
+       [| "U"; "U'"; "U2"; "R"; "R'"; "R2"; "F"; "F'"; "f"; "f'"; "r"; "r'"; "y"; "y'"; "L"; "L'"; "B"; "B'"; "D"; "D'" |]
+       [| "M"; "M'"; "M2"; "U"; "U'"; "U2"; "R"; "R'"; "R2"; "F"; "F'"; "x"; "x'"; "L"; "L'"; "D"; "D2"; "B"; "B'"; "E"; "E'"; "S"; "S'" |] |]
+
+// 每个挑战难度允许的键盘字母（对应 keyToFace 里的记号）
+let private challengeKb = [| "UDLRFB"; "UDLRFBXYZ"; "UDLRFBMESXYZ" |]
+
+// ---------- 状态 ----------
+
+type View = Login | Home | Intro | Challenge
 
 type State =
-    { day: int
-      hour: int
-      res: Resources
-      vital: Vitals
-      houseLevel: int
-      houseHp: int
-      traps: int
-      fire: int
-      landed: bool
-      log: (string * string) list
-      phase: Phase }
+    { view: View
+      userName: string
+      userAvatar: string
+      level: int
+      formulaId: string
+      activeIndex: int
+      lastToken: string
+      playing: bool
+      pending: string
+      busy: bool
+      challengeLevel: int
+      challengeFormula: int
+      progress: int
+      finished: bool
+      message: string }
 
-type Action =
-    | Eat
-    | Drink
-    | Rest
-    | BuildFire
-    | Reinforce
-    | SetTrap
-    | Explore
-    | Restart
+let mutable private state =
+    { view = Login
+      userName = ""
+      userAvatar = ""
+      level = 0
+      formulaId = "l1a"
+      activeIndex = -1
+      lastToken = ""
+      playing = false
+      pending = ""
+      busy = false
+      challengeLevel = 1
+      challengeFormula = 0
+      progress = 0
+      finished = false
+      message = "" }
 
-let private rnd = Random()
-let private clamp v = max 0 (min 100 v)
-let private isNight hour = hour < 6 || hour >= 20
+// 键位 → 记号字母（x/y/z 本身就是小写记号）
+let private keyToFace =
+    Map.ofList
+        [ "KeyU", "U"; "KeyD", "D"; "KeyL", "L"; "KeyR", "R"; "KeyF", "F"; "KeyB", "B"
+          "KeyM", "M"; "KeyE", "E"; "KeyS", "S"
+          "KeyX", "x"; "KeyY", "y"; "KeyZ", "z" ]
 
-let private initialState () =
-    { day = 1
-      hour = 6
-      res = { wood = 2; food = 4; water = 3; stone = 0; coal = 1 }
-      vital = { warmth = 72; hunger = 76; thirst = 74; energy = 80 }
-      houseLevel = 1
-      houseHp = 60
-      traps = 0
-      fire = 0
-      landed = false
-      log =
-        [ "time", "第 1 天 · 你从天空坠向雪原。"
-          "", "落地后将获得一间木屋。用 WASD 移动，靠近资源按 E。" ]
-      phase = Playing }
+let private faceToKey =
+    keyToFace |> Map.toList |> List.map (fun (k, v) -> v, k.Substring(3)) |> Map.ofList
 
-let private addLog tone msg state =
-    { state with log = List.truncate 60 ((tone, msg) :: state.log) }
+// 某个 token 的键盘按法，用于按钮悬停提示
+let private keyHintForToken (t: string) =
+    let face = string t.[0]
+    let letter =
+        match Map.tryFind face faceToKey with
+        | Some k -> k
+        | None -> face.ToUpperInvariant()
+    let wide = face <> face.ToUpperInvariant() && "UDLRFB".Contains(face.ToUpperInvariant())
+    let keys =
+        (if wide then "Option+" else "") + letter
+        + (if t.EndsWith("'") then "（Shift 或先按 '）" elif t.EndsWith("2") then "（先按 2）" else "")
+    keys
 
-let private spendEnergy amount state =
-    { state with vital = { state.vital with energy = clamp (state.vital.energy - amount) } }
+let private esc (s: string) =
+    s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
 
-let mutable private scene: IScene = Unchecked.defaultof<IScene>
-let mutable private state = initialState ()
+let private currentLevel () = levels.[state.level]
+let private currentFormula () =
+    currentLevel().formulas |> List.find (fun x -> x.id = state.formulaId)
 
-// ---------- 时间与事件 ----------
+let private challengeLevelDef () = levels.[state.challengeLevel]
+let private challengeFormulaDef () =
+    (challengeLevelDef()).formulas.[state.challengeFormula]
+let private challengeTokens () = expandFormula (challengeFormulaDef()).text
 
-let private randomEvent night state =
-    let chance = if night then 16 else 6
-    if rnd.Next(0, 100) >= chance then
-        state
-    else
-        match rnd.Next(0, 5) with
-        | 0 ->
-            let protection = state.houseLevel * 2 + state.traps * 2
-            let damage = max 0 (7 + rnd.Next(0, 5) - protection)
-            if damage > 0 then
-                addLog "bad" (sprintf "夜袭！黑影撞上木墙，耐久 -%d。" damage)
-                    { state with houseHp = state.houseHp - damage }
-            else
-                addLog "good" "陷阱拦住了夜袭者，你保住了木屋。"
-                    { state with traps = max 0 (state.traps - 1) }
-        | 1 ->
-            addLog "bad" "暴风雪掠过雪原，体温 -10。"
-                { state with vital = { state.vital with warmth = clamp (state.vital.warmth - 10) } }
-        | 2 when state.res.wood >= 2 ->
-            addLog "good" "流浪商人经过，用 2 木材换到 3 份食物。"
-                { state with
-                    res =
-                        { state.res with
-                            wood = state.res.wood - 2
-                            food = state.res.food + 3 } }
-        | 3 ->
-            addLog "good" "你在屋后发现废弃物资：石料 +2，煤炭 +1。"
-                { state with
-                    res =
-                        { state.res with
-                            stone = state.res.stone + 2
-                            coal = state.res.coal + 1 } }
-        | _ ->
-            addLog "good" "雪原上的尸体旁有补给：食物 +1。"
-                { state with res = { state.res with food = state.res.food + 1 } }
+let private inverseFs (t: string) =
+    if t.EndsWith("2") then t
+    elif t.EndsWith("'") then string t.[0]
+    else t + "'"
 
-let private checkEnd state =
-    if state.houseHp <= 0 then
-        addLog "bad" "木屋轰然倒塌，你被风雪吞没。"
-            { state with phase = Lost "木屋失守，凛冬夺走了最后的庇护所。" }
-    elif state.vital.warmth <= 0 then
-        addLog "bad" "体温耗尽，你再也无法动弹。"
-            { state with phase = Lost "你在寒冷中失去了意识。" }
-    elif state.vital.hunger <= 0 then
-        addLog "bad" "饥饿击垮了你。"
-            { state with phase = Lost "没有食物，生存走到了尽头。" }
-    elif state.vital.thirst <= 0 then
-        addLog "bad" "脱水让视线变得模糊。"
-            { state with phase = Lost "你倒在了雪地里，再也没能起来。" }
-    elif state.day >= 8 && state.houseLevel >= 3 then
-        addLog "good" "第七夜过去了。木屋灯火通明，你活了下来。"
-            { state with phase = Won }
-    else
-        state
-
-let rec private advance hours state =
-    if hours <= 0 || state.phase <> Playing then
-        state
-    else
-        let nextHour = state.hour + 1
-        let day = if nextHour >= 24 then state.day + 1 else state.day
-        let hour = nextHour % 24
-        let night = isNight hour
-        let fireLeft = max 0 (state.fire - 1)
-        let warmthDelta =
-            if state.fire > 0 then (if night then 1 else -1)
-            elif night then -5
-            else -2
-        let vital =
-            { state.vital with
-                warmth = clamp (state.vital.warmth + warmthDelta)
-                hunger = clamp (state.vital.hunger - 1)
-                thirst = clamp (state.vital.thirst - 1)
-                energy = clamp (state.vital.energy - (if night && state.fire = 0 then 1 else 0)) }
-        let advanced =
-            { state with
-                day = day
-                hour = hour
-                fire = fireLeft
-                vital = vital }
-        let withDawn =
-            if hour = 0 then addLog "time" (sprintf "第 %d 天，天亮了。" day) advanced
-            else advanced
-        advance (hours - 1) (checkEnd (randomEvent night withDawn))
-
-// ---------- 面板行动 ----------
-
-let private actionKey action =
-    match action with
-    | Eat -> "eat"
-    | Drink -> "drink"
-    | Rest -> "rest"
-    | BuildFire -> "fire"
-    | Reinforce -> "reinforce"
-    | SetTrap -> "trap"
-    | Explore -> "explore"
-    | Restart -> "restart"
-
-let private tryAction key =
-    match key with
-    | "eat" -> Some Eat
-    | "drink" -> Some Drink
-    | "rest" -> Some Rest
-    | "fire" -> Some BuildFire
-    | "reinforce" -> Some Reinforce
-    | "trap" -> Some SetTrap
-    | "explore" -> Some Explore
-    | "restart" -> Some Restart
-    | _ -> None
-
-let private canDo action state =
-    match action with
-    | Eat -> state.res.food >= 1
-    | Drink -> state.res.water >= 1
-    | Rest -> true
-    | BuildFire -> state.res.wood >= 3 && state.res.stone >= 1
-    | Reinforce -> state.houseLevel < 3 && state.res.wood >= 6 && state.res.stone >= 3
-    | SetTrap -> state.traps < 3 && state.res.wood >= 2
-    | Explore -> state.vital.energy >= 20
-    | Restart -> true
-
-let private applyAction action state =
-    match action with
-    | Restart ->
-        el("gatherWrap").className <- "gather-wrap"
-        scene.reset ()
-        initialState ()
-    | Eat ->
-        addLog "good" "你啃下干粮，饱食 +28。"
-            { state with
-                res = { state.res with food = state.res.food - 1 }
-                vital = { state.vital with hunger = clamp (state.vital.hunger + 28) } }
-        |> advance 1
-    | Drink ->
-        addLog "good" "你喝下融雪水，口渴 +32。"
-            { state with
-                res = { state.res with water = state.res.water - 1 }
-                vital = { state.vital with thirst = clamp (state.vital.thirst + 32) } }
-        |> advance 1
-    | Rest ->
-        let delta = if state.fire > 0 then 6 else -3
-        addLog "time" "你回到木屋休息了一会儿。"
-            { state with
-                vital =
-                    { state.vital with
-                        energy = clamp (state.vital.energy + 32)
-                        warmth = clamp (state.vital.warmth + delta) } }
-        |> advance 3
-    | BuildFire ->
-        addLog "good" "篝火燃起，未来 8 小时能保持温暖。"
-            { state with
-                res =
-                    { state.res with
-                        wood = state.res.wood - 3
-                        stone = state.res.stone - 1 }
-                fire = 8
-                vital = { state.vital with warmth = clamp (state.vital.warmth + 10) } }
-        |> advance 1
-    | Reinforce ->
-        addLog "good" (sprintf "木屋升级到 Lv.%d，耐久 +40。" (state.houseLevel + 1))
-            { state with
-                houseLevel = state.houseLevel + 1
-                houseHp = state.houseHp + 40
-                res =
-                    { state.res with
-                        wood = state.res.wood - 6
-                        stone = state.res.stone - 3 } }
-        |> advance 3
-    | SetTrap ->
-        addLog "good" "你在木屋外设下陷阱，可以抵挡夜袭。"
-            { state with
-                traps = state.traps + 1
-                res = { state.res with wood = state.res.wood - 2 } }
-        |> advance 1
-    | Explore ->
-        match rnd.Next(0, 4) with
-        | 0 ->
-            addLog "good" "废弃营地：木材 +4，石料 +2。"
-                { state with
-                    res =
-                        { state.res with
-                            wood = state.res.wood + 4
-                            stone = state.res.stone + 2 } }
-        | 1 ->
-            addLog "good" "冻湖补给：食物 +3，净水 +2。"
-                { state with
-                    res =
-                        { state.res with
-                            food = state.res.food + 3
-                            water = state.res.water + 2 } }
-        | 2 ->
-            addLog "good" "旧矿脉：煤炭 +3，石料 +1。"
-                { state with
-                    res =
-                        { state.res with
-                            coal = state.res.coal + 3
-                            stone = state.res.stone + 1 } }
-        | _ ->
-            addLog "bad" "你被黑影追赶，体温 -12。"
-                { state with vital = { state.vital with warmth = clamp (state.vital.warmth - 12) } }
-        |> spendEnergy 22
-        |> advance 4
+// 由公式字母推导「关注的面」：这些面上的色块保留原色，其余置灰
+let private focusFor (tokens: string[]) =
+    tokens
+    |> Array.map (fun t ->
+        let up = (string t.[0]).ToUpperInvariant()
+        match up with
+        | "X" -> "R"
+        | "Y" -> "U"
+        | "Z" -> "F"
+        | "M" -> "L"
+        | "E" -> "D"
+        | "S" -> "F"
+        | x when "UDLRFB".Contains x -> x
+        | _ -> "")
+    |> Array.filter (fun x -> x <> "")
+    |> Array.distinct
 
 // ---------- 渲染 ----------
 
-let private statRow name value tone =
-    let width = clamp value
-    let color = if width <= 25 then "bad" elif width <= 50 then "warn" else tone
-    sprintf
-        """<div class="stat-row"><div class="label"><span>%s</span><b>%d</b></div><div class="bar %s"><i style="width:%d%%"></i></div></div>"""
-        name width color width
+let private renderIntro () =
+    let lv = currentLevel ()
+    let fo = currentFormula ()
+    let tokens = expandFormula fo.text
 
-let private invSlot glyph name value css =
-    sprintf """<div class="slot"><i class="ico %s">%s</i><span>%s</span><b>%d</b></div>""" css glyph name value
+    for i in 0 .. levels.Length - 1 do
+        let b = el (sprintf "levelTab%d" i)
+        b.className <- if i = state.level then "level-tab active" else "level-tab"
+    el("levelDesc").textContent <- lv.desc
 
-let private toolName tool =
-    match tool with
-    | "axe" -> "斧头"
-    | "pickaxe" -> "镐子"
-    | "spear" -> "长矛"
-    | _ -> "双手"
-
-let private actionButton action name meta enabled =
-    sprintf
-        """<button class="act" data-action="%s"%s><span class="name">%s</span><span class="meta">%s</span></button>"""
-        (actionKey action) (if enabled then "" else " disabled") name meta
-
-let private renderActions state =
-    let playing = state.phase = Playing && state.landed
-    let ok action = playing && canDo action state
-    [ actionButton Eat "吃干粮" "-1 食物 · 饱食 +28" (ok Eat)
-      actionButton Drink "喝融雪水" "-1 净水 · 口渴 +32" (ok Drink)
-      actionButton Rest "休息" "体力 +32 · 3 小时" (ok Rest)
-      actionButton Explore "探索雪原" "高风险高回报 · 4 小时" (ok Explore) ]
-    |> String.concat ""
-
-let private renderBuildings state =
-    let playing = state.phase = Playing && state.landed
-    let ok action = playing && canDo action state
-    [ actionButton BuildFire "点燃篝火" "-3 木材 -1 石料" (ok BuildFire)
-      actionButton SetTrap "设置陷阱" "-2 木材 · 防夜袭" (ok SetTrap)
-      actionButton Reinforce "加固木屋" "-6 木材 -3 石料" (ok Reinforce) ]
-    |> String.concat ""
-
-let private render state =
-    el("day").textContent <- sprintf "第 %d 天" state.day
-    let phaseName = if isNight state.hour then "深夜" elif state.hour < 12 then "清晨" else "午后"
-    el("phase").textContent <- sprintf "%s · %02d:00" phaseName state.hour
-    el("worldStatus").textContent <-
-        if not state.landed then "坠落中"
-        elif isNight state.hour then "黑夜 · 危险"
-        else sprintf "白昼 · 木屋 Lv.%d" state.houseLevel
-    el("intro").className <- if state.landed then "intro hidden" else "intro"
-
-    el("stats").innerHTML <-
-        [ statRow "体温" state.vital.warmth "cold"
-          statRow "饱食" state.vital.hunger ""
-          statRow "口渴" state.vital.thirst "cold"
-          statRow "体力" state.vital.energy "" ]
+    el("formulaList").innerHTML <-
+        lv.formulas
+        |> List.map (fun x ->
+            let cls = if x.id = state.formulaId then "formula-item active" else "formula-item"
+            sprintf "<button class=\"%s\" data-action=\"formula\" data-id=\"%s\"><b>%s</b><span>%s</span></button>"
+                cls x.id (esc x.name) (esc x.note))
         |> String.concat ""
 
-    el("inventory").innerHTML <-
-        [ invSlot "木" "木材" state.res.wood "wood"
-          invSlot "食" "食物" state.res.food "food"
-          invSlot "水" "净水" state.res.water "water"
-          invSlot "石" "石料" state.res.stone "stone"
-          invSlot "煤" "煤炭" state.res.coal "coal"
-          invSlot "陷" "陷阱" state.traps "trap" ]
-        |> String.concat ""
-    el("fireState").textContent <-
-        if state.fire > 0 then sprintf "篝火剩余 %d 小时" state.fire else "篝火未点燃"
-
-    el("actions").innerHTML <- renderActions state
-    el("buildings").innerHTML <- renderBuildings state
-    el("log").innerHTML <-
-        state.log
-        |> List.map (fun (tone, msg) -> sprintf """<div class="log-entry %s">%s</div>""" tone msg)
+    el("formulaName").textContent <- fo.name
+    el("formulaNote").textContent <- fo.note
+    el("tokenCount").textContent <- sprintf "共 %d 步 · 点击字母或直接敲键盘执行" tokens.Length
+    el("formulaTokens").innerHTML <-
+        tokens
+        |> Array.mapi (fun i t ->
+            let cls = if i = state.activeIndex then "token active" else "token"
+            sprintf "<button class=\"%s\" data-token=\"%s\" title=\"点击执行 %s · 快捷键 %s\">%s</button>"
+                cls t t (keyHintForToken t) t)
         |> String.concat ""
 
-    el("goal").textContent <-
-        if state.day >= 8 && state.houseLevel < 3 then "夜已过七 · 木屋仍需升级"
-        else "目标：活过 7 夜 + 木屋 Lv.3"
+    let status =
+        if state.playing then sprintf "正在执行：%s" state.lastToken
+        elif state.lastToken <> "" then sprintf "已执行：%s · 可继续点击字母或播放整条公式" state.lastToken
+        else "选择难度与公式，点击公式中的字母即可看到魔方转动"
+    el("status").textContent <- status
 
-    scene.sync (
-        createObj [
-            "houseLevel" ==> state.houseLevel
-            "fire" ==> state.fire
-            "night" ==> isNight state.hour
-        ]
-    )
+    let hint = el "keyPending"
+    if state.pending = "" then
+        hint.className <- "key-pending"
+        hint.textContent <- "快捷键就绪：直接敲字母转动 · Shift 逆时针 · Option 双层 · Space 播放"
+    else
+        hint.className <- "key-pending on"
+        hint.textContent <- sprintf "待用前缀：%s → 下一个字母将执行 <%s>，再按一次取消" state.pending state.pending
 
-    let overlay = el "overlay"
-    match state.phase with
-    | Playing -> overlay.className <- "overlay hidden"
-    | Won ->
-        el("end-title").textContent <- "你活下来了"
-        el("end-text").textContent <-
-            sprintf "第七夜过去，木屋耐久 %d。雪原依旧苍茫，但这里已经成了家。" state.houseHp
-        overlay.className <- "overlay"
-    | Lost reason ->
-        el("end-title").textContent <- "求生失败"
-        el("end-text").textContent <- reason
-        overlay.className <- "overlay"
+let private renderChallenge () =
+    let lv = challengeLevelDef ()
+    let fo = challengeFormulaDef ()
+    let tokens = challengeTokens ()
+    el("chTitle").textContent <- lv.label
+    el("chLevel").textContent <- sprintf "第 %d 关 / %d" (state.challengeFormula + 1) lv.formulas.Length
+    el("chFormula").textContent <- fo.name
+    el("chProgress").textContent <- sprintf "进度 %d / %d" state.progress tokens.Length
+    el("chTokens").innerHTML <-
+        tokens
+        |> Array.mapi (fun i t ->
+            let cls =
+                if i < state.progress then "ch-step done"
+                elif i = state.progress && not state.finished then "ch-step next"
+                else "ch-step"
+            sprintf "<span class=\"%s\">%s</span>" cls (esc t))
+        |> String.concat ""
+    let expected = if state.progress < tokens.Length && not state.finished then tokens.[state.progress] else ""
+    el("chKeys").innerHTML <-
+        challengeKeys.[state.challengeLevel - 1]
+        |> Array.map (fun t ->
+            let cls = if t = expected then "ch-key next" else "ch-key"
+            sprintf "<button class=\"%s\" data-action=\"ch-key\" data-token=\"%s\" title=\"点击执行 %s\">%s</button>"
+                cls t t (esc t))
+        |> String.concat ""
+    el("chMessage").textContent <- state.message
+    el("chMessage").className <- if state.finished then "ch-message ok" else "ch-message"
+    let kbHint =
+        if state.challengeLevel = 1 then "键盘：字母键直接转动 · Shift 逆时针 · 2 / ' 前缀 · 拖拽可旋转视角"
+        else "键盘：字母键直接转动 · Shift 逆时针 · 2 / ' 前缀 · Option 双层宽转 · 拖拽可旋转视角"
+    el("chKeyHint").textContent <- kbHint
 
-// ---------- 3D 世界交互 ----------
+let private render () =
+    match state.view with
+    | Login ->
+        let note =
+            if authMode () = "oauth" then "当前为微信网页授权模式"
+            else "当前为演示授权模式：本地可直接完成登录；配置 AppID 与回调域名后，在微信内打开会自动走官方网页授权。"
+        el("authModeNote").textContent <- note
+    | Home ->
+        el("userName").textContent <- state.userName
+        let av = el "userAvatar"
+        if state.userAvatar <> "" then
+            av.setAttribute("style", sprintf "background-image:url('%s')" state.userAvatar)
+            av.textContent <- ""
+        else
+            av.setAttribute("style", "")
+            av.textContent <- (if state.userName <> "" then string state.userName.[0] else "魔")
+    | Intro -> renderIntro ()
+    | Challenge -> renderChallenge ()
 
-let private handleWorldAction verb label tool =
-    if state.phase = Playing && state.landed then
-        let hours, gainLog, resourceChange, energyCost =
-            if verb = "狩猎" then
-                let gain = rnd.Next(4, 7)
-                2,
-                sprintf "你用%s猎到一只%s，食物 +%d。" (toolName tool) label gain,
-                (fun (r: Resources) -> { r with food = r.food + gain }),
-                12
-            else
-                match label with
-                | "枯木" ->
-                    let gain = rnd.Next(2, 5)
-                    1, sprintf "你抡起%s砍倒一棵枯树，木材 +%d。" (toolName tool) gain,
-                    (fun (r: Resources) -> { r with wood = r.wood + gain }), 6
-                | "冻石" ->
-                    let gain = rnd.Next(1, 3)
-                    1, sprintf "你用%s撬下冻石，石料 +%d。" (toolName tool) gain,
-                    (fun (r: Resources) -> { r with stone = r.stone + gain }), 7
-                | "浆果丛" ->
-                    let gain = rnd.Next(1, 4)
-                    1, sprintf "你摘到浆果，食物 +%d。" gain,
-                    (fun (r: Resources) -> { r with food = r.food + gain }), 5
-                | _ ->
-                    let gain = rnd.Next(2, 4)
-                    1, sprintf "你收集融雪，净水 +%d。" gain,
-                    (fun (r: Resources) -> { r with water = r.water + gain }), 4
-        state <-
-            addLog "good" gainLog
-                { state with res = resourceChange state.res }
-            |> spendEnergy energyCost
-            |> advance hours
-        render state
-
-let private onLand () =
-    if not state.landed then
-        state <- addLog "time" "你落地了。一座木屋在雪原上成形——这是你唯一的庇护所。" { state with landed = true }
-        render state
+// ---------- 回调 ----------
 
 let private callbacks =
-    createObj [
-        "onAction" ==> System.Func<string, string, string, string, unit>(fun verb _ label tool -> handleWorldAction verb label tool)
-        "onGatherStart" ==> System.Func<string, string, string, unit>(fun verb label tool ->
-            el("gatherName").textContent <-
-                match tool with
-                | "axe" -> sprintf "用斧头砍伐 %s" label
-                | "pickaxe" -> sprintf "用镐子开凿 %s" label
-                | "spear" -> sprintf "持长矛狩猎 %s" label
-                | _ -> sprintf "%s %s" verb label
-            el("gatherWrap").className <- "gather-wrap show")
-        "onGatherProgress" ==> System.Func<float, unit>(fun p ->
-            let pct = int (p * 100.0)
-            el("gatherPct").textContent <- sprintf "%d%%" pct
-            el("gatherFill").setAttribute("style", sprintf "width:%d%%" pct)
-            if p >= 1.0 then el("gatherWrap").className <- "gather-wrap")
-        "onGatherEnd" ==> System.Func<unit, unit>(fun () ->
-            el("gatherWrap").className <- "gather-wrap")
-        "onPrompt" ==> System.Func<string, unit>(fun text ->
-            let p = el "prompt"
-            p.textContent <- text
-            p.className <- if String.IsNullOrEmpty text then "prompt" else "prompt show")
-        "onTool" ==> System.Func<string, unit>(fun tool ->
-            el("heldTool").textContent <-
-                match tool with
-                | "axe" -> "斧头"
-                | "pickaxe" -> "镐子"
-                | "spear" -> "长矛"
-                | _ -> "空手")
-        "onLand" ==> System.Func<unit, unit>(fun () -> onLand ())
-    ]
+    createObj
+        [ "onMove" ==> System.Func<string, int, unit>(fun token idx ->
+            state <- { state with lastToken = token; activeIndex = idx; playing = true }
+            render ())
+          "onIdle" ==> System.Func<unit, unit>(fun () ->
+            state <- { state with playing = false; activeIndex = -1; busy = false }
+            if state.view = Challenge && not state.finished && state.progress > 0
+               && state.progress = (challengeTokens ()).Length then
+                state <- { state with finished = true; message = "完成！魔方已复原，这条公式练成了。" }
+            render ()) ]
 
-// ---------- 启动 ----------
+let private scene: ICubeScene = createCubeScene (el "cubeCanvas", callbacks) :?> ICubeScene
 
-let private noScene =
-    { new IScene with
-        member _.sync _ = ()
-        member _.reset () = () }
+// ---------- 视图 ----------
 
-try
-    scene <- createGameScene (el "game", callbacks) :?> IScene
-with _ ->
-    scene <- noScene
-    state <-
-        addLog "bad" "当前环境不支持 WebGL，已切换到 2D 面板模式；请用支持 WebGL 的浏览器体验 3D。"
-            { state with landed = true }
+let private showView v =
+    state <- { state with view = v; pending = "" }
+    for (id, target) in [ "viewLogin", Login; "viewHome", Home; "viewIntro", Intro; "viewChallenge", Challenge ] do
+        el(id).className <- if target = v then "view active" else "view"
+    match v with
+    | Intro ->
+        scene.setFocus [||]
+        scene.reset ()
+        scene.setSpeed 260.0
+        scene.attach "introSlot"
+        el("stageTip").textContent <- "拖拽旋转视角 · 白上 U / 黄下 D / 绿前 F / 红右 R · 敲键盘字母立即转动"
+    | Challenge ->
+        scene.attach "challengeSlot"
+        el("stageTip").textContent <- "拖拽旋转视角 · 灰色色块与当前公式无关"
+    | _ -> ()
+    render ()
 
+// ---------- 玩法介绍交互 ----------
+
+let private selectLevel n =
+    let lv = levels.[n]
+    state <- { state with level = n
+                          formulaId = lv.formulas.Head.id
+                          activeIndex = -1
+                          lastToken = ""
+                          playing = false
+                          pending = "" }
+    scene.reset ()
+    render ()
+
+let private selectFormula id =
+    state <- { state with formulaId = id; activeIndex = -1; lastToken = ""; playing = false; pending = "" }
+    scene.reset ()
+    render ()
+
+let private executeToken (t: string) =
+    state <- { state with lastToken = t; pending = "" }
+    scene.rotate t
+
+let private playCurrent () =
+    state <- { state with playing = true; activeIndex = -1 }
+    scene.play (expandFormula (currentFormula ()).text)
+
+let private resetAll () =
+    scene.reset ()
+    state <- { state with lastToken = ""; activeIndex = -1; playing = false; pending = "" }
+    render ()
+
+let private setPending (p: string) =
+    state <- { state with pending = p }
+    render ()
+
+// ---------- 挑战交互 ----------
+
+// 用目标公式的逆序列打乱，按公式顺序执行正好复原
+let private setupChallenge () =
+    let tokens = challengeTokens ()
+    let inverse = tokens |> Array.rev |> Array.map inverseFs
+    state <- { state with progress = 0; finished = false; message = ""; pending = ""
+                          lastToken = ""; activeIndex = -1; playing = false; busy = true }
+    scene.setSpeed 150.0
+    scene.setFocus (focusFor tokens)
+    scene.setup inverse
+    render ()
+
+let private startChallenge level =
+    state <- { state with challengeLevel = level; challengeFormula = 0 }
+    showView Challenge
+    setupChallenge ()
+
+let private tryChallengeToken (t: string) =
+    if state.finished || state.busy then ()
+    else
+        let tokens = challengeTokens ()
+        let expected = tokens.[state.progress]
+        if t <> expected then
+            state <- { state with message = sprintf "顺序不对，下一步应该按 <%s>" expected; pending = "" }
+            render ()
+        else
+            state <- { state with progress = state.progress + 1; message = ""; pending = ""; lastToken = t }
+            scene.rotate t
+            render ()
+
+let private nextChallenge () =
+    let n = (challengeLevelDef()).formulas.Length
+    state <- { state with challengeFormula = (state.challengeFormula + 1) % n }
+    setupChallenge ()
+
+// ---------- 事件 ----------
 
 doc.addEventListener(
     "click",
@@ -509,11 +441,109 @@ doc.addEventListener(
         let event = ev :?> IEvent
         let button = event.target.closest "[data-action]"
         if not (isNull button) then
-            match tryAction (button.getAttribute "data-action") with
-            | Some action ->
-                state <- applyAction action state
-                render state
-            | None -> ())
-)
+            let action = button.getAttribute "data-action"
+            match action with
+            | "wx-login" -> el("authModal").className <- "modal show"
+            | "wx-cancel" -> el("authModal").className <- "modal"
+            | "wx-allow" ->
+                el("authModal").className <- "modal"
+                authorize (System.Func<obj, unit>(fun _ ->
+                    state <- { state with userName = getSessionName (); userAvatar = getSessionAvatar () }
+                    showView Home))
+            | "logout" ->
+                wechatLogout ()
+                state <- { state with userName = ""; userAvatar = "" }
+                showView Login
+            | "go" ->
+                (match button.getAttribute "data-view" with
+                 | "intro" -> showView Intro
+                 | _ -> showView Home)
+            | "challenge" -> startChallenge (int (button.getAttribute "data-level"))
+            | "level" -> selectLevel (int (button.getAttribute "data-level"))
+            | "formula" -> selectFormula (button.getAttribute "data-id")
+            | "play" -> playCurrent ()
+            | "reset" -> resetAll ()
+            | "scramble" -> scene.scramble ()
+            | "undo" -> scene.undo ()
+            | "speed" -> scene.setSpeed (float (button.getAttribute "data-ms"))
+            | "ch-key" -> tryChallengeToken (button.getAttribute "data-token")
+            | "ch-restart" -> setupChallenge ()
+            | "ch-next" -> nextChallenge ()
+            | _ -> ()
+        elif state.view = Intro then
+            let tokenBtn = event.target.closest "[data-token]"
+            if not (isNull tokenBtn) then executeToken (tokenBtn.getAttribute "data-token")
+        else ()))
 
-render state
+doc.addEventListener(
+    "keydown",
+    System.Func<obj, unit>(fun ev ->
+        let e = ev :?> IKeyboardEvent
+        // Ctrl / Cmd 组合留给浏览器快捷键，不拦截
+        if not (e.ctrlKey || e.metaKey) then
+            if state.view = Login || state.view = Home then ()
+            elif state.view = Challenge then
+                match Map.tryFind e.code keyToFace with
+                | Some face when not e.repeat ->
+                    e.preventDefault ()
+                    let allowed = challengeKb.[state.challengeLevel - 1]
+                    let up = face.ToUpperInvariant()
+                    if allowed.Contains(up) then
+                        let wide = e.altKey && state.challengeLevel >= 2 && "UDLRFB".Contains(up)
+                        let letter = if wide then face.ToLowerInvariant() else face
+                        let suffix =
+                            if state.pending <> "" then state.pending
+                            elif e.shiftKey then "'"
+                            else ""
+                        tryChallengeToken (letter + suffix)
+                    else
+                        state <- { state with message = "该难度暂不支持这个按键" }
+                        render ()
+                | Some _ -> e.preventDefault ()
+                | None ->
+                    match e.code with
+                    | "Digit2" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "2" then "" else "2")
+                    | "Quote" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "'" then "" else "'")
+                    | "Escape" -> if state.pending <> "" then setPending ""
+                    | _ -> ()
+            else
+                match Map.tryFind e.code keyToFace with
+                | Some face when not e.repeat ->
+                    e.preventDefault ()
+                    let wide = e.altKey && "UDLRFB".Contains face
+                    let letter = if wide then face.ToLowerInvariant() else face
+                    let suffix =
+                        if state.pending <> "" then state.pending
+                        elif e.shiftKey then "'"
+                        else ""
+                    executeToken (letter + suffix)
+                | Some _ -> e.preventDefault ()
+                | None ->
+                    match e.code with
+                    | "Digit2" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "2" then "" else "2")
+                    | "Quote" ->
+                        e.preventDefault ()
+                        setPending (if state.pending = "'" then "" else "'")
+                    | "Escape" -> if state.pending <> "" then setPending ""
+                    | "Space" ->
+                        e.preventDefault ()
+                        if not e.repeat then playCurrent ()
+                    | "Backspace" ->
+                        e.preventDefault ()
+                        scene.undo ()
+                    | "Digit0" ->
+                        e.preventDefault ()
+                        resetAll ()
+                    | _ -> ()))
+
+// ---------- 启动 ----------
+
+let private name0 = getSessionName ()
+state <- { state with userName = name0; userAvatar = getSessionAvatar () }
+showView (if name0 = "" then Login else Home)
